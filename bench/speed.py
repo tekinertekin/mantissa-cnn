@@ -393,11 +393,16 @@ def _env_block() -> dict:
     """Versions and thread settings — thread knobs are left at each
     framework's default and RECORDED, not equalized."""
     from mantissa_cnn import MANTISSA_MIN_VERSION
+    try:                                  # the build that produced the numbers,
+        import importlib.metadata as _md  # not the floor the package declares:
+        _mantissa = _md.version("mantissa-core")   # ">=min" is unattributable
+    except Exception:
+        _mantissa = "unknown"
     env = {
         "cpu": _cpu_name(),
         "python": platform.python_version(),
         "numpy": np.__version__,
-        "mantissa": f">={MANTISSA_MIN_VERSION} (f32 CNN primitives)",
+        "mantissa": f"{_mantissa} (f32 CNN primitives, min {MANTISSA_MIN_VERSION})",
         "mantissa_threads": os.environ.get("MANTISSA_THREADS",
                                            f"default({os.cpu_count()})"),
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),

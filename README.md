@@ -233,19 +233,19 @@ convolutional layers, so it cannot run these architectures.
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | **0.228** | **8.1** | **165** | 0.782 |
-| tensorflow | 0.458 | 42.1 | 619 | 0.846 |
-| torch | 0.519 | 13.4 | 372 | 0.762 |
-| vanilla numpy | 0.575 | 40.0 | 171 | 0.782 |
+| **ours (mantissa)** | **0.220** | **9.3** | **165** | 0.782 |
+| tensorflow | 0.486 | 58.7 | 593 | 0.846 |
+| torch | 0.543 | 19.9 | 309 | 0.762 |
+| vanilla numpy | 0.586 | 47.5 | 175 | 0.782 |
 
 **Mini-VGG on CIFAR-10** (32×32 RGB — the heavy, 3×3-block workload):
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| tensorflow | **3.027** | **165.6** | 922 | 0.187 |
-| **ours (mantissa)** | 3.182 | 175.2 | **490** | 0.292 |
-| torch | 6.789 | 256.6 | 655 | 0.288 |
-| vanilla numpy | 9.696 | 608.5 | 572 | 0.294 |
+| tensorflow | **2.696** | **151.1** | 920 | 0.187 |
+| **ours (mantissa)** | 2.879 | 157.4 | **487** | 0.292 |
+| torch | 6.386 | 227.5 | 654 | 0.288 |
+| vanilla numpy | 9.027 | 584.3 | 547 | 0.294 |
 
 ![median fit time per architecture/dataset per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/fit_time.png)
 ![test accuracy per architecture/dataset](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/accuracy.png)
@@ -263,11 +263,11 @@ convolutional layers, so it cannot run these architectures.
   1.6× on predict. That gap was recorded as the engine's next target, and
   mantissa v0.2.2 (batch-whole panel-packed GEMM + a NEON 6×16
   micro-kernel, 148 → 363 GFLOP/s on the VGG-block shape) closed it to
-  single digits. Re-measured under v0.2.3, TensorFlow leads by **5% on
-  fit and 6% on predict** on CIFAR-10 (5–18% on fit across the five VGG
-  pairs — gaps this small move between runs about as much as between
-  releases) — while ours uses 47% less peak memory than TensorFlow.
-  torch's eager mode trails ours 2.1× here. The remainder is Winograd
+  single digits. Re-measured under v0.2.10, TensorFlow leads by **7% on
+  fit and 4% on predict** on CIFAR-10 (gaps this small move between runs
+  about as much as between releases) — while ours uses 47% less peak
+  memory than TensorFlow.
+  torch's eager mode trails ours 2.2× here. The remainder is Winograd
   territory, and it is recorded as such.
 - **Accuracy lands in the same band for everyone** on each pair — same
   structure, same budget, different init/shuffle streams (seeded per
@@ -301,12 +301,11 @@ framework's defaults and recorded in the JSON. All raw samples live in
 `bench/results/` (regenerable, gitignored).
 
 **Environment.** Apple M4 · Python 3.9.6 · numpy 2.0.2 · torch 2.8.0 ·
-tensorflow 2.20.0 · mantissa 0.2.3 (f32 CNN primitives, audit release) ·
-2026-07-14.
-**Protocol note (v0.2.0):** the two `atlas_calo` pairs were added later and
-measured 2026-07-16 — same machine, versions and protocol, different day
-(recorded as `env.atlas_calo_date` in the results JSONs); the five original
-datasets' numbers above are the untouched 2026-07-14 run.
+tensorflow 2.20.0 · mantissa 0.2.10 (f32 CNN primitives) ·
+2026-08-01.
+**Protocol note.** All six dataset pairs were measured in one run on
+2026-08-01, so the earlier split — `atlas_calo` added on a later day than
+the other five — no longer applies.
 Reproduce: `python -m bench.speed && python -m bench.accuracy && python -m
 bench.plots`.
 <!-- END:BENCH -->
