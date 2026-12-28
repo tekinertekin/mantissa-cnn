@@ -160,7 +160,7 @@ def plot_fit_time(speed):
     fig = _two_arch_figure(
         per_pair, datasets, archs,
         ylabel="median fit time — s (log scale)",
-        title=f"Training time — median of {r} interleaved fits",
+        title=f"Training time — median of {r} fits in random order",
         env=speed["env"], log=True, fmt="{:.2f}", legend_loc="upper left")
     _save(fig, "fit_time.png")
 
@@ -175,7 +175,8 @@ def plot_accuracy(acc):
     fig = _two_arch_figure(
         per_pair, datasets, archs,
         ylabel="test accuracy",
-        title=f"Test accuracy — {e} epochs on {n} samples",
+        title=f"Test accuracy — {e} epochs on {n} samples, mean of "
+              f"{len(acc['protocol']['seeds'])} seeds",
         env=acc["env"], log=False, fmt="{:.3f}", legend_loc="lower right",
         ylim=(0, 1.12))
     for ax in fig.axes:
@@ -184,7 +185,7 @@ def plot_accuracy(acc):
 
 
 def plot_peak_rss(speed):
-    """Peak RSS per contender (import + one full fit, whole-process peak),
+    """Peak RSS per contender (import, one full fit, one predict; whole-process peak),
     grouped bars for the two representative pairs. RSS is essentially flat
     across the 28x28 datasets, so lenet5/mnist and minivgg/cifar10 span the
     range (raw values for every pair stay in speed.json)."""
@@ -217,7 +218,7 @@ def plot_peak_rss(speed):
     ax.set_axisbelow(True)
     ax.grid(axis="x", visible=False)
     ax.margins(y=0.2)
-    ax.set_title("Peak memory — import + one fit, fresh process", color=INK,
+    ax.set_title("Peak memory — import, one fit, one predict, fresh process", color=INK,
                  fontsize=13, fontweight="bold", pad=30, loc="left")
     ax.text(0, 1.05, _short_env(speed["env"]), transform=ax.transAxes,
             fontsize=8, color=INK2, va="bottom")

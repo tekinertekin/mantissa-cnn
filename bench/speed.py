@@ -3,16 +3,19 @@
 Protocol (fixed; do not tune per contender):
   - Architectures: lenet5 and minivgg from mantissa_cnn.models, identical
     layer shapes re-expressed in each framework.
-  - Datasets: all five (mnist, fashion_mnist, kmnist, cifar10, qmnist),
-    stratified subsets via datasets.subset(name, N_TRAIN, N_TEST, SEED).
+  - Datasets: all six (mnist, fashion_mnist, kmnist, cifar10, qmnist,
+    atlas_calo), stratified subsets via datasets.subset(name, N_TRAIN, N_TEST, SEED).
   - Training: EPOCHS epochs, batch BATCH_SIZE, plain SGD lr=LR, seed SEED.
-  - Repeats: REPEATS, INTERLEAVED round-robin (A,B,C,... xR) so thermal and
-    background drift hit every contender equally; report medians, keep raw
+  - Repeats: REPEATS rounds, every contender once per round in a new random
+    order (seeded), so that neither drift nor always running after the same
+    neighbour favours anyone; report medians, keep raw
     samples in the JSON. time.perf_counter(); fit() wall time only (data
     loaded and framework imported beforehand).
   - Batch predict over the test subset: median of PREDICT_CALLS calls.
   - PEAK RSS: one (contender, arch, dataset) per fresh subprocess; child
-    imports its own framework, fits once, reports
+    imports its own framework, reads the ready-made subset from an .npz (so
+    the dataset loader is not what gets measured), fits once, predicts the
+    test subset once, reports
     resource.getrusage(RUSAGE_SELF).ru_maxrss (BYTES on macOS, KiB on
     Linux — normalize). Import cost deliberately included: users pay it.
 
@@ -22,8 +25,10 @@ Contenders:
               im2col, NO mantissa engine involved; the "what plain numpy
               buys you" baseline
   torch       torch.nn.Sequential with the same layers/init family, SGD
-  tensorflow  tf.keras.Sequential, same layers, SGD (compile once; exclude
-              tracing from timing, as with any one-time JIT)
+  tensorflow  tf.keras.Sequential, same layers, SGD. Keras traces and compiles
+              a train function per model object, so every fresh model is run
+              on a few batches and given its initial weights back before the
+              clock starts
   (scikit-learn is deliberately absent: it offers no convolutional
   layers, so it cannot run this benchmark's architectures. An MLP on
   flattened pixels was measured and removed — an apples-to-oranges row
@@ -52,6 +57,7 @@ import platform
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 import subprocess
 import sys
+import tempfile
 import time
 import warnings
 from datetime import datetime, timezone
@@ -86,7 +92,7 @@ RESULTS_PATH = REPO_ROOT / "bench" / "results" / "speed.json"
 # repeats: first-call runtime setup (TF graph machinery spin-up, torch kernel
 # dispatch caches, our engine's dylib load) is a one-time JIT-like cost,
 # excluded the same way imports are. Applied uniformly to every contender.
-WARMUP_N = 64
+WARMUP_N = 2 * BATCH_SIZE + N_TRAIN % BATCH_SIZE   # both batch shapes of a real fit
 
 
 # --- contender estimators ----------------------------------------------------
@@ -99,9 +105,9 @@ WARMUP_N = 64
 class _OursCNN:
     """mantissa_cnn.models.<arch> on the chosen backend."""
 
-    def __init__(self, arch, in_shape, backend):
+    def __init__(self, arch, in_shape, backend, seed=SEED):
         from mantissa_cnn import models
-        self._net = getattr(models, arch)(in_shape=in_shape, seed=SEED,
+        self._net = getattr(models, arch)(in_shape=in_shape, seed=seed,
                                           backend=backend)
 
     def fit(self, X, y):
@@ -147,12 +153,12 @@ class _TorchCNN:
     measured; matching the init keeps the comparison about the frameworks,
     not the initializer)."""
 
-    def __init__(self, arch, in_shape):
+    def __init__(self, arch, in_shape, seed=SEED):
         import torch
         import torch.nn as nn
-        torch.manual_seed(SEED)
+        torch.manual_seed(seed)
         self._m = _torch_model(arch, in_shape)
-        g = torch.Generator().manual_seed(SEED)
+        g = torch.Generator().manual_seed(seed)
         params = [m for m in self._m.modules()
                   if isinstance(m, (nn.Conv2d, nn.Linear))]
         for m in params:
@@ -160,7 +166,7 @@ class _TorchCNN:
         for m in params[:-1]:
             nn.init.kaiming_normal_(m.weight, nonlinearity="relu", generator=g)
         nn.init.xavier_uniform_(params[-1].weight, generator=g)
-        self._rng = np.random.default_rng(SEED)   # seeded epoch shuffle
+        self._rng = np.random.default_rng(seed)   # seeded epoch shuffle
 
     def fit(self, X, y):
         import torch
@@ -195,13 +201,13 @@ class _KerasCNN:
     in the constructor — outside the timed region, like any one-time setup;
     each repeat still gets a fresh model, so weight init is per repeat."""
 
-    def __init__(self, arch, in_shape):
+    def __init__(self, arch, in_shape, seed=SEED):
         import keras
-        keras.utils.set_random_seed(SEED)   # init + fit(shuffle=True) shuffling
+        keras.utils.set_random_seed(seed)   # init + fit(shuffle=True) shuffling
         c, h, w = in_shape
         L = keras.layers
-        he = keras.initializers.HeNormal(seed=SEED)
-        glorot = keras.initializers.GlorotUniform(seed=SEED)
+        he = keras.initializers.HeNormal(seed=seed)
+        glorot = keras.initializers.GlorotUniform(seed=seed)
         if arch == "lenet5":
             layers = [
                 L.Conv2D(6, 5, padding="same", activation="relu", kernel_initializer=he),
@@ -231,6 +237,12 @@ class _KerasCNN:
         m.compile(optimizer=keras.optimizers.SGD(learning_rate=LR, momentum=0.0),
                   loss=keras.losses.SparseCategoricalCrossentropy(from_logits=True))
         self._m = m
+
+    def warm_up(self, X, y):
+        """Trace and compile this model's train function, then undo the steps."""
+        start = self._m.get_weights()
+        self._m.fit(X, y, epochs=1, batch_size=BATCH_SIZE, verbose=0)
+        self._m.set_weights(start)
 
     def fit(self, X, y):
         h = self._m.fit(X, y, epochs=EPOCHS, batch_size=BATCH_SIZE,
@@ -262,8 +274,8 @@ def _prep_tf(X, y):
 
 def _contenders():
     reg = [
-        ("ours", lambda a, s: _OursCNN(a, s, "mantissa"), _prep_ours),
-        ("vanilla_numpy", lambda a, s: _OursCNN(a, s, "numpy"), _prep_ours),
+        ("ours", lambda a, s, seed=SEED: _OursCNN(a, s, "mantissa", seed), _prep_ours),
+        ("vanilla_numpy", lambda a, s, seed=SEED: _OursCNN(a, s, "numpy", seed), _prep_ours),
         ("torch", _TorchCNN, _prep_torch),
         ("tensorflow", _KerasCNN, _prep_tf),
     ]
@@ -299,28 +311,34 @@ def _rss_mb() -> float:
     return maxrss / 1024.0
 
 
-def _run_worker(contender: str, arch: str, dataset: str) -> int:
-    """Fresh subprocess: import the contender's framework, fit once under the
-    full protocol, print peak RSS in MB. Import cost is included on purpose —
-    it is what a user pays."""
+def _run_worker(contender: str, arch: str, npz: str) -> int:
+    """Fresh subprocess: import the contender's framework, fit and predict once
+    under the full protocol, print peak RSS in MB. Import cost is included on
+    purpose — it is what a user pays."""
     spec = {name: (factory, prep) for name, factory, prep in _contenders()
             }.get(contender)
     if spec is None:
         print(f"unknown contender {contender!r}", file=sys.stderr)
         return 2
     factory, prep = spec
-    Xtr, ytr, _Xte, _yte = _load_pair(dataset)
+    with np.load(npz) as z:
+        Xtr, ytr, Xte = z["Xtr"], z["ytr"], z["Xte"]
     Xn, yn = prep(Xtr, ytr)
-    factory(arch, tuple(Xtr.shape[1:])).fit(Xn, yn)
+    Xtn, _ = prep(Xte, ytr[:len(Xte)])
+    factory(arch, tuple(Xtr.shape[1:])).fit(Xn, yn).predict(Xtn)
     print(f"{_rss_mb():.4f}")
     return 0
 
 
 def _measure_rss(contender: str, arch: str, dataset: str) -> float:
-    proc = subprocess.run(
-        [sys.executable, "-m", "bench.speed", "--worker", contender, arch, dataset],
-        capture_output=True, text=True, cwd=str(REPO_ROOT),
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        npz = str(Path(tmp) / "subset.npz")
+        Xtr, ytr, Xte, _yte = _load_pair(dataset)
+        np.savez(npz, Xtr=Xtr, ytr=ytr, Xte=Xte)
+        proc = subprocess.run(
+            [sys.executable, "-m", "bench.speed", "--worker", contender, arch, npz],
+            capture_output=True, text=True, cwd=str(REPO_ROOT),
+        )
     if proc.returncode != 0:
         raise RuntimeError(
             f"RSS worker failed for {contender}/{arch}/{dataset}:\n{proc.stderr}")
@@ -330,7 +348,7 @@ def _measure_rss(contender: str, arch: str, dataset: str) -> float:
 # --- timing ------------------------------------------------------------------
 
 def _time_pair(arch, dataset, contenders):
-    """Interleaved round-robin timing for one (arch, dataset). Returns
+    """Interleaved timing for one (arch, dataset). Returns
     (fit_s, predict_ms) dicts keyed by contender."""
     Xtr, ytr, Xte, yte = _load_pair(dataset)
     in_shape = tuple(Xtr.shape[1:])
@@ -341,23 +359,28 @@ def _time_pair(arch, dataset, contenders):
         Xn, yn, _ = native[name]
         factory(arch, in_shape).fit(Xn[:WARMUP_N], yn[:WARMUP_N])
 
-    # FIT: outer loop repeats, inner loop contenders -> true round-robin.
-    # A fresh estimator per repeat (fresh weights); construction is untimed.
+    # FIT: a fresh estimator per repeat (fresh weights); construction and
+    # warm_up() are untimed.
+    order = np.random.default_rng(SEED)
     fit_samples = {name: [] for name, *_ in contenders}
     fitted = {}
     for _ in range(REPEATS):
-        for name, factory, _prep in contenders:
+        for i in order.permutation(len(contenders)):
+            name, factory, _prep = contenders[i]
             Xn, yn, _ = native[name]
             est = factory(arch, in_shape)
+            if hasattr(est, "warm_up"):
+                est.warm_up(Xn[:WARMUP_N], yn[:WARMUP_N])
             t0 = time.perf_counter()
             est.fit(Xn, yn)
             fit_samples[name].append(time.perf_counter() - t0)
             fitted[name] = est
 
-    # PREDICT: batch predict over the test subset, round-robin.
+    # PREDICT: batch predict over the test subset.
     predict_samples = {name: [] for name, *_ in contenders}
     for _ in range(PREDICT_CALLS):
-        for name, *_rest in contenders:
+        for i in order.permutation(len(contenders)):
+            name = contenders[i][0]
             Xtn = native[name][2]
             t0 = time.perf_counter()
             fitted[name].predict(Xtn)
