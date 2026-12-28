@@ -233,8 +233,10 @@ Protocol: the **same architecture, re-expressed layer-for-layer in each
 framework** (`torch.nn.Sequential`, `tf.keras.Sequential`, our `Sequential`),
 identical hyperparameters everywhere — plain SGD, lr 0.01, batch 32, 3
 epochs, seed 0 — on stratified 2000-train / 1000-test subsets, CPU only.
-Fit wall-time is the median of 5 interleaved repeats; peak RSS is one fresh
-subprocess per (contender, pair), import cost included. `vanilla numpy` is
+Fit wall-time is the median of 5 repeats, contenders in random order; test
+accuracy is the mean and standard deviation over 5 seeds; peak RSS is one fresh
+subprocess per (contender, pair) that fits and predicts once, import cost
+included. `vanilla numpy` is
 this package's pure-numpy reference backend — no mantissa engine — showing
 what the C core buys. scikit-learn is deliberately absent: it offers no
 convolutional layers, so it cannot run these architectures.
@@ -243,79 +245,52 @@ convolutional layers, so it cannot run these architectures.
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | **0.220** | **9.3** | **165** | 0.782 |
-| tensorflow | 0.486 | 58.7 | 593 | 0.846 |
-| torch | 0.543 | 19.9 | 309 | 0.762 |
-| vanilla numpy | 0.586 | 47.5 | 175 | 0.782 |
+| **ours (mantissa)** | 0.208 | 6.0 | 46 | 0.743 ± 0.049 |
+| vanilla numpy | 0.614 | 41.8 | 74 | as ours |
+| torch | 0.531 | 13.5 | 313 | 0.788 ± 0.032 |
+| tensorflow | 0.414 | 42.1 | 508 | 0.823 ± 0.036 |
 
 **Mini-VGG on CIFAR-10** (32×32 RGB — the heavy, 3×3-block workload):
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| tensorflow | **2.696** | **151.1** | 920 | 0.187 |
-| **ours (mantissa)** | 2.879 | 157.4 | **487** | 0.292 |
-| torch | 6.386 | 227.5 | 654 | 0.288 |
-| vanilla numpy | 9.027 | 584.3 | 547 | 0.294 |
+| **ours (mantissa)** | 2.739 | 137.3 | 104 | 0.291 ± 0.038 |
+| vanilla numpy | 9.276 | 557.9 | 237 | as ours |
+| torch | 6.489 | 226.9 | 768 | 0.283 ± 0.067 |
+| tensorflow | 2.666 | 144.6 | 707 | 0.233 ± 0.048 |
 
 ![median fit time per architecture/dataset per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/fit_time.png)
 ![test accuracy per architecture/dataset](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/accuracy.png)
 ![peak RSS per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/peak_rss.png)
 
-**The honest read.**
-- **LeNet-scale nets are ours across the board**: on all five datasets the
-  C engine fits ~1.5–2.4× faster than torch *and* tensorflow (torch
-  1.9–2.4×, tensorflow 1.5–2.1× behind), runs the fastest batch predict,
-  and holds the lowest peak RSS (2.3–3.8× under the frameworks on MNIST).
-  At this scale the frameworks pay per-op dispatch and graph overhead that
-  a thin C core simply doesn't have.
-- **The heavy VGG blocks are a photo finish**: the first run of this
-  table had TensorFlow's compiled graph 1.3× ahead on minivgg fit and
-  1.6× on predict. That gap was recorded as the engine's next target, and
-  mantissa v0.2.2 (batch-whole panel-packed GEMM + a NEON 6×16
-  micro-kernel, 148 → 363 GFLOP/s on the VGG-block shape) closed it to
-  single digits. Re-measured under v0.2.10, TensorFlow leads by **7% on
-  fit and 4% on predict** on CIFAR-10 (gaps this small move between runs
-  about as much as between releases) — while ours uses 47% less peak
-  memory than TensorFlow.
-  torch's eager mode trails ours 2.2× here. The remainder is Winograd
-  territory, and it is recorded as such.
-- **Accuracy lands in the same band for everyone** on each pair — same
-  structure, same budget, different init/shuffle streams (seeded per
-  framework; they cannot be made bit-identical across libraries). Nobody
-  tuned anything. CIFAR-10 at 2000 samples × 3 epochs is hard for every
-  contender (0.19–0.30) — that row measures speed under a fixed budget,
-  not achievable CIFAR accuracy.
-- **The benchmark improved the package**: the first RSS pass was dominated
-  by dataset loading in *every* contender — `load()` converted the full set
-  to float32 before `subset()` sliced it. Loading now stays uint8 until
-  after the slice (bit-identical subsets, measured 672 → 195 MB on the
-  qmnist worker). Measure, don't assume.
-- **The physics dataset behaves like a dataset, not a gimmick.** On
-  `atlas_calo` (24×24 single-channel shower maps, 2 classes) ours leads
-  both pairs outright: lenet5 fit **0.185 s** vs tensorflow 0.454, vanilla
-  numpy 0.429, torch 0.487 (predict **6.1 ms** vs 9.6–41.6 ms); minivgg
-  fit **1.966 s** vs tensorflow 2.006, torch 3.878, vanilla numpy 6.497
-  (predict **92.6 ms** vs 104.7–341.6 ms) — with the lowest peak RSS on
-  both (99–100 MB vs 256–592 MB for the frameworks; the memory-mapped
-  voxel subset load keeps every worker lean, ours leanest). Test accuracy
-  under the fixed 3-epoch/2000-sample budget is 0.896–0.959 across
-  contenders (ours 0.896 lenet5 / 0.926 minivgg) — well above the 0.5
-  coin-flip and the 0.79 the best single total-hadronic-energy threshold
-  achieves on the same subset, so the nets are reading shower *shape*,
-  not one summary number.
+**What the numbers say**, over all six datasets:
 
-**Fairness caveats.** TF's one-time graph tracing is excluded from fit
-timing (as imports are for everyone); torch runs eager, its default mode.
+- **LeNet-5: ours is fastest.** torch takes 2.6–2.9× as long to fit, tensorflow
+  2.0–2.2×; predict is 1.8–2.3× ahead of torch.
+- **Mini-VGG: tensorflow fits 3–9% faster than ours**, torch takes 2.0–2.4× as
+  long. On predict ours leads, by 4–5% on most sets, which is little more than
+  noise.
+- **Memory: a fifth to a ninth of the frameworks'.** The nearest framework needs
+  4.6–8.9× as much. Part of that is what importing it costs, part is that ours
+  keeps only what the backward pass reads.
+- **Accuracy does not separate the contenders.** Three epochs on 2000 images
+  leave every network half trained, and the seed alone moves the score by several
+  points. Five are too
+  few to compare by: ours scores 0.743 here on LeNet-5/MNIST and 0.788 over 60
+  seeds, torch's number.
+- **`atlas_calo`** (photon against pion showers): 0.82–0.93. A linear
+  classifier that sees only *which* pixels are lit reaches 0.932, with four times
+  the training data ([details](#a-cern-dataset-in-the-zoo)). These short runs do
+  not show that a network gets beyond that.
+
+**Fairness caveats.** TF's graph tracing is excluded from fit timing: each model
+is compiled and reset before the clock starts; torch runs eager, its default mode.
 CPU only — no MPS/Metal on any contender. Thread settings left at each
 framework's defaults and recorded in the JSON. All raw samples live in
 `bench/results/` (regenerable, gitignored).
 
 **Environment.** Apple M4 · Python 3.9.6 · numpy 2.0.2 · torch 2.8.0 ·
-tensorflow 2.20.0 · mantissa 0.2.10 (f32 CNN primitives) ·
-2026-08-01.
-**Protocol note.** All six dataset pairs were measured in one run on
-2026-08-01, so the earlier split — `atlas_calo` added on a later day than
-the other five — no longer applies.
+tensorflow 2.20.0 · mantissa 0.2.12 · 2026-12-28.
 Reproduce: `python -m bench.speed && python -m bench.accuracy && python -m
 bench.plots`.
 <!-- END:BENCH -->
@@ -324,10 +299,9 @@ bench.plots`.
 
 Fixed protocol for every contender: identical architectures, subsets,
 epochs, batch size, learning rate and seeds. Timings are medians over
-interleaved repeats on one machine (library versions and CPU recorded in the
+repeats in random order on one machine (library versions and CPU recorded in the
 results JSON); peak RSS is measured per contender in a fresh subprocess,
-import cost included, because that is what a user pays. scikit-learn cannot
-express a CNN, so its MLP entry is labeled a non-CNN baseline, not a rival.
+import cost included, because that is what a user pays.
 *Measure, don't assume.*
 
 ## License
