@@ -8,26 +8,28 @@ Training loop design:
   softmax-cross-entropy, numerically stable via max-subtraction). Softmax as
   a layer activation would just be re-deriving the same gradient with more
   round-off.
-- Memory: mini-batch input/label staging buffers are allocated once per fit
-  (one pair for full batches, one for the epoch tail) and refilled with
-  ``np.take(..., out=...)``; layer scratch is allocated once per batch shape
-  (see :mod:`mantissa_cnn.layers`). Steady-state training does no per-batch
-  allocation.
+- Memory: one mini-batch of staging, refilled in place; the epoch's last,
+  shorter batch is a view of it. Layer scratch follows the rules in
+  :mod:`mantissa_nn.layers`. Steady-state training allocates nothing.
 
 Backends: ``backend="mantissa"`` (default) runs every primitive in the
 mantissa C engine and raises with the exact fix command when the engine is
 missing or predates the CNN API; ``backend="numpy"`` is the pure-numpy
 reference implementation (same call signatures, same semantics).
 
-Data contract: X is NCHW float32 (scaled however you like; the datasets
-module gives [0,1]), y is integer class ids 0..classes-1.
+Data contract: X is NCHW, either float32 (scaled however you like; the datasets
+module gives [0,1]) or uint8 images, which stay uint8 in memory and are divided
+by 255 batch by batch. y is integer class ids 0..classes-1.
 """
 from __future__ import annotations
 
 import numpy as np
 
+from mantissa_nn.batches import as_samples, check_finite, gather, infer
+
 from . import _numpy_backend
 from ._engine import cnn_engine
+from .layers import share_scratch
 
 __all__ = ["Sequential"]
 
@@ -82,6 +84,7 @@ class Sequential:
         if len(shape) != 1:
             raise ValueError(f"model output must be flat logits, got shape {shape} "
                              f"— end with Flatten()/Dense(classes)")
+        share_scratch(self.layers)
         self.n_classes_ = shape[0]
         self._built = True
         return self
@@ -104,7 +107,8 @@ class Sequential:
 
     def fit(self, X, y, epochs: int = 10, batch_size: int = 32,
             lr: float = 0.01, verbose: bool = False):
-        X = self._check_X(X)
+        X = self._check_X(X, expect=self.layers[0].in_shape)
+        check_finite(X)
         y = np.ascontiguousarray(y, dtype=np.int32).ravel()
         n = len(X)
         if len(y) != n:
@@ -120,15 +124,14 @@ class Sequential:
         classes = self.n_classes_
         self.history_ = {"loss": [], "acc": []}
 
-        # Per-fit staging buffers, refilled in place every batch: one set for
-        # full batches, one for the epoch tail. No per-batch allocation.
+        # Staging, refilled in place every batch. The epoch's last batch may be
+        # shorter; it gets views of the same memory, made once so that the
+        # Session recognizes them.
         tail = n % bs
         Xb = np.empty((bs,) + X.shape[1:], dtype=np.float32)
         yb = np.empty(bs, dtype=np.int32)
         dlog = np.empty((bs, classes), dtype=np.float32)
-        Xt = np.empty((tail,) + X.shape[1:], dtype=np.float32) if tail else None
-        yt = np.empty(tail, dtype=np.int32) if tail else None
-        dlogt = np.empty((tail, classes), dtype=np.float32) if tail else None
+        Xt, yt, dlogt = Xb[:tail], yb[:tail], dlog[:tail]
 
         for epoch in range(int(epochs)):
             order = self._rng.permutation(n)
@@ -138,8 +141,8 @@ class Sequential:
                 idx = order[start:start + bs]
                 nb = len(idx)
                 bx, by, bd = (Xb, yb, dlog) if nb == bs else (Xt, yt, dlogt)
-                np.take(X, idx, axis=0, out=bx)
-                np.take(y, idx, out=by)
+                gather(X, idx, bx)
+                gather(y, idx, by)
 
                 out = bx
                 for layer in self.layers:
@@ -165,15 +168,11 @@ class Sequential:
 
     # -- inference --------------------------------------------------------------
 
-    def _logits(self, X, chunk: int = 256):
+    def _logits(self, X, chunk=None):
+        if not self._built:
+            raise RuntimeError("model has no parameters — call build(in_shape) or fit() first")
         X = self._check_X(X, expect=self.layers[0].in_shape)
-        out = np.empty((len(X), self.n_classes_), dtype=np.float32)
-        for s in range(0, len(X), chunk):
-            h = X[s:s + chunk]                 # contiguous slice view, no copy
-            for layer in self.layers:
-                h = layer.forward(h, self._backend)
-            out[s:s + chunk] = h
-        return out
+        return infer(self.layers, X, (self.n_classes_,), self._backend, chunk)
 
     def predict_proba(self, X):
         """Softmax class probabilities, shape (n, classes)."""
@@ -194,9 +193,9 @@ class Sequential:
     # -- internals ---------------------------------------------------------------
 
     def _check_X(self, X, expect=None):
-        X = np.ascontiguousarray(X, dtype=np.float32)
+        X = as_samples(X, uint8_images=True)
         if X.ndim != 4:
-            raise ValueError(f"X must be NCHW (n, c, h, w) float32, got ndim={X.ndim}")
+            raise ValueError(f"X must be NCHW (n, c, h, w), got ndim={X.ndim}")
         if expect is not None and tuple(X.shape[1:]) != tuple(expect):
             raise ValueError(f"X has sample shape {tuple(X.shape[1:])}, "
                              f"model was built for {tuple(expect)}")

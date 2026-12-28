@@ -10,12 +10,8 @@ Layers own their parameters as float32 numpy arrays and are backend-agnostic:
 instance or the :mod:`mantissa_cnn._numpy_backend` module — identical call
 signatures) and hand it caller-allocated buffers.
 
-Memory design requirement: a layer allocates its Z/Y/gradient scratch ONCE
-per batch shape and reuses it across batches and epochs. Scratch is keyed by
-batch size in a small dict (a training run sees at most two sizes: the full
-mini-batch and the epoch tail), so steady-state training does zero per-batch
-allocation in the layers. Parameter gradients (dK/db) are allocated once
-at build time.
+Scratch memory follows the rules in :mod:`mantissa_nn.layers`: one block per
+purpose, no Z for relu and identity, nothing kept by ``train=False``.
 
 Initialization (seeded via the rng handed to ``build``):
 - relu -> He normal, std = sqrt(2/fan_in) (He, Zhang, Ren & Sun, 2015,
@@ -30,7 +26,8 @@ from __future__ import annotations
 import numpy as np
 
 # Base layers + shared init/activation helpers live in mantissa_nn.
-from mantissa_nn.layers import Dense, Flatten, Layer, _act_id, _init_weights
+from mantissa_nn.layers import (Dense, Flatten, Layer, Scratch, _act_id,
+                                _init_weights, share_scratch)
 
 __all__ = ["Conv2D", "MaxPool2D", "Flatten", "Dense"]
 
@@ -71,29 +68,20 @@ class Conv2D(Layer):
     def param_count(self) -> int:
         return self.K.size + self.b.size
 
-    def _alloc(self, n):
-        return {"Z": np.empty((n,) + self.out_shape, dtype=np.float32),
-                "Y": np.empty((n,) + self.out_shape, dtype=np.float32),
-                "dX": np.empty((n,) + self.in_shape, dtype=np.float32)}
-
-    def forward(self, X, backend):
-        n = X.shape[0]
-        s = self._bufs(n)
-        self._X = X
+    def forward(self, X, backend, train: bool = True):
+        Z, Y = self._outputs(X, train)
         in_c, in_h, in_w = self.in_shape
-        backend.conv2d_forward(X, self.K, self.b, s["Z"], s["Y"],
-                               n, in_c, in_h, in_w, self.out_c,
+        backend.conv2d_forward(X, self.K, self.b, Z, Y,
+                               X.shape[0], in_c, in_h, in_w, self.out_c,
                                self.kh, self.kw, self.stride, self.pad, self.act)
-        return s["Y"]
+        return Y
 
     def backward(self, dY, backend, need_dx: bool = True):
-        n = dY.shape[0]
-        s = self._bufs(n)
+        X, Z = self._saved(dY)
         in_c, in_h, in_w = self.in_shape
-        dX = s["dX"] if need_dx else None
-        backend.conv2d_backward(self._X, self.K, s["Z"], dY,
-                                self.dK, self.db, dX,
-                                n, in_c, in_h, in_w, self.out_c,
+        dX = self._dx.get(X.shape) if need_dx else None
+        backend.conv2d_backward(X, self.K, Z, dY, self.dK, self.db, dX,
+                                X.shape[0], in_c, in_h, in_w, self.out_c,
                                 self.kh, self.kw, self.stride, self.pad, self.act)
         return dX
 
@@ -110,6 +98,7 @@ class MaxPool2D(Layer):
         super().__init__()
         self.pool = int(pool)
         self.stride = int(stride) if stride is not None else self.pool
+        self._argmax = Scratch(np.int32)
 
     def build(self, in_shape, rng):
         c, in_h, in_w = self.in_shape = tuple(in_shape)
@@ -120,24 +109,20 @@ class MaxPool2D(Layer):
         self.out_shape = (c, oh, ow)
         return self.out_shape
 
-    def _alloc(self, n):
-        return {"Y": np.empty((n,) + self.out_shape, dtype=np.float32),
-                "argmax": np.empty((n,) + self.out_shape, dtype=np.int32),
-                "dX": np.empty((n,) + self.in_shape, dtype=np.float32)}
-
-    def forward(self, X, backend):
-        n = X.shape[0]
-        s = self._bufs(n)
+    def forward(self, X, backend, train: bool = True):
         c, in_h, in_w = self.in_shape
-        backend.maxpool2d(X, s["Y"], s["argmax"], n, c, in_h, in_w,
+        shape = (X.shape[0],) + self.out_shape
+        Y = (self._y if train else self._infer).get(shape)
+        argmax = self._argmax.get(shape) if train else None
+        backend.maxpool2d(X, Y, argmax, X.shape[0], c, in_h, in_w,
                           self.pool, self.stride)
-        return s["Y"]
+        return Y
 
     def backward(self, dY, backend, need_dx: bool = True):
         n = dY.shape[0]
-        s = self._bufs(n)
         c, in_h, in_w = self.in_shape
         _, oh, ow = self.out_shape
-        backend.maxpool2d_backward(dY, s["argmax"], s["dX"],
-                                   n, c, in_h, in_w, oh, ow)
-        return s["dX"]
+        dX = self._dx.get((n,) + self.in_shape)
+        backend.maxpool2d_backward(dY, self._argmax.get((n,) + self.out_shape),
+                                   dX, n, c, in_h, in_w, oh, ow)
+        return dX

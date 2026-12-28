@@ -77,8 +77,8 @@ def test_scratch_reused_across_batches():
     conv = _built(Conv2D(4, 3, pad=1), (1, 8, 8))
     X = np.random.default_rng(5).normal(size=(6, 1, 8, 8)).astype(np.float32)
     assert conv.forward(X, B) is conv.forward(X, B)          # same Y buffer
-    d1 = conv.backward(conv._scratch[6]["Y"], B)
-    d2 = conv.backward(conv._scratch[6]["Y"], B)
+    d1 = conv.backward(conv.forward(X, B), B)
+    d2 = conv.backward(conv.forward(X, B), B)
     assert d1 is d2                                          # same dX buffer
 
 

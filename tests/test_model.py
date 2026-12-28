@@ -1,4 +1,6 @@
 """Sequential end-to-end on the numpy backend: learning, history, API."""
+import weakref
+
 import numpy as np
 import pytest
 
@@ -83,3 +85,44 @@ def test_input_validation():
         net.predict(np.zeros((2, 1, 9, 9), dtype=np.float32))
     with pytest.raises(ValueError, match="backend"):
         Sequential([Flatten(), Dense(2)], backend="torch")
+
+
+def test_fit_rejects_channels_last_images():
+    # Same number of values as (3, 32, 32), so nothing below fit() can tell.
+    X = np.zeros((4, 32, 32, 3), dtype=np.float32)
+    net = Sequential([Flatten(), Dense(2)], backend="numpy").build((3, 32, 32))
+    with pytest.raises(ValueError, match="sample shape"):
+        net.fit(X, np.array([0, 1, 0, 1]), epochs=1)
+
+
+def test_fit_rejects_nan():
+    X, y = quadrant_task(n_per_class=4)
+    X = X.copy()
+    X[3, 0, 1, 2] = np.nan
+    with pytest.raises(ValueError, match=r"nan or infinity.*\(3, 0, 1, 2\)"):
+        small_net().fit(X, y, epochs=1)
+
+
+def test_uint8_images_train_like_scaled_floats():
+    rng = np.random.default_rng(0)
+    X = rng.integers(0, 256, size=(22, 1, 8, 8), dtype=np.uint8)
+    y = rng.integers(0, 4, size=22)
+    a = small_net().fit(X, y, epochs=2, batch_size=8, lr=0.05)
+    F = X.astype(np.float32) / 255.0
+    b = small_net().fit(F, y, epochs=2, batch_size=8, lr=0.05)
+    assert a.history_ == b.history_
+    assert np.array_equal(a.predict_proba(X), b.predict_proba(F))
+
+
+def test_predict_leaves_nothing_behind():
+    X, y = quadrant_task(n_per_class=10)
+    net = small_net().fit(X, y, epochs=1, batch_size=16, lr=0.05)
+    big = np.zeros((300, 1, 8, 8), dtype=np.float32)
+    ref = weakref.ref(big)
+    net.predict(big)
+    held = sum(l._infer.nbytes for l in net.layers)
+    for n in range(1, 40):
+        net.predict(big[:n])
+    assert sum(l._infer.nbytes for l in net.layers) == held
+    del big
+    assert ref() is None
