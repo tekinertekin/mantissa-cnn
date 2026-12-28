@@ -212,11 +212,16 @@ def _to_f01(X):
 # Image. The CSV is flat, but the voxels carry 2-D spatial structure. We
 # average over the azimuth alpha (showers are ~azimuthally symmetric on
 # average; the discriminating structure is longitudinal and radial) to get,
-# per layer, an energy-vs-radius profile, then regrid every layer's native
-# radial bins onto one common geometric radius axis. The result is a
-# (layer x radius) energy map: rows are the 24 calorimeter sampling layers
-# (depth), columns are common radial bins (lateral spread). Photons light
-# the top (EM) rows; pions also light the deep (hadronic) rows. Energies are
+# per layer, an energy-vs-radius profile, placed on one geometric radius axis.
+# The result is a (layer x radius) energy map: rows are the 24 calorimeter
+# sampling layers (depth), columns are radial bins (lateral spread).
+#
+# The record bins the two particles differently: photons get 16 radial bins in
+# layer 1 where pions get 10, and nothing at all in layers 13 and 14. Left as
+# is, the grid itself names the class. A linear classifier shown only which
+# pixels are non-zero, no energies, was 99.8% accurate. So every layer is first
+# summed onto the bin edges both particles have (_ATLAS_CALO_COMMON), and the
+# two pion-only layers are left out. Energies are
 # clipped at zero (a few 1e-4 of voxels are slightly negative from noise
 # subtraction) and log1p-compressed to [0, 1]. One channel: this record
 # stores energy only (unlike the CMS ECAL image sets, which add a timing
@@ -251,6 +256,12 @@ _ATLAS_CALO_LAYERS = {
         (14, (0, 50, 100, 150, 200, 250, 300, 400, 600, 1000, 2000), 1),
     ],
 }
+# Radial edges present in both particles' binning, so that summing neighbouring
+# bins reaches them exactly from either side.
+_ATLAS_CALO_COMMON = {
+    lid: tuple(sorted(set(photon) & set(pion)))
+    for lid, photon, _ in _ATLAS_CALO_LAYERS[22]
+    for pion_lid, pion, _ in _ATLAS_CALO_LAYERS[211] if pion_lid == lid}
 _ATLAS_CALO_CLASS_PID = (22, 211)          # class 0 = photon, class 1 = pion
 _ATLAS_CALO_NCOLS = {pid: sum((len(e) - 1) * na for _, e, na in layers)
                      for pid, layers in _ATLAS_CALO_LAYERS.items()}   # {22:368, 211:533}
@@ -266,9 +277,9 @@ _ATLAS_CALO_REMOTE = (("photon_voxels.npy", "photon_samples.tgz", 22),
 
 def _atlas_calo_images(voxels, pid):
     """(n, ncols) float32 voxel energies -> (n, 1, 24, 24) float32 shower
-    images in [0, 1]: sum over alpha, regrid radius onto the common axis,
-    clip negatives, log1p-compress. Pure function — the unit tests exercise
-    it directly on fabricated voxels."""
+    images in [0, 1]: sum over alpha, merge radial bins onto the edges both
+    particles share, clip negatives, log1p-compress. Pure function — the unit
+    tests exercise it directly on fabricated voxels."""
     voxels = np.asarray(voxels, dtype=np.float32)
     ncols = _ATLAS_CALO_NCOLS[pid]
     if voxels.ndim != 2 or voxels.shape[1] != ncols:
@@ -282,12 +293,16 @@ def _atlas_calo_images(voxels, pid):
         # CSV is alpha-major within a layer (index = alpha * nr + r), verified
         # against the data; reshape to (n, alpha, r) and sum the azimuth away.
         radial = voxels[:, off:off + nr * na].reshape(n, na, nr).sum(axis=1)
-        centers = 0.5 * (np.asarray(r_edges[:-1]) + np.asarray(r_edges[1:]))
+        off += nr * na
+        if lid not in _ATLAS_CALO_COMMON:
+            continue
+        edges = np.asarray(_ATLAS_CALO_COMMON[lid])
+        centers = 0.5 * (edges[:-1] + edges[1:])
         cols = np.clip(np.digitize(centers, _ATLAS_CALO_R_EDGES) - 1,
                        0, _ATLAS_CALO_NR - 1)
+        common_bin = np.digitize(r_edges[:-1], edges) - 1
         for ri in range(nr):
-            img[:, lid, cols[ri]] += radial[:, ri]
-        off += nr * na
+            img[:, lid, cols[common_bin[ri]]] += radial[:, ri]
     np.clip(img, 0.0, None, out=img)
     np.log1p(img, out=img)
     img /= _ATLAS_CALO_LOG_SCALE

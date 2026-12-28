@@ -241,3 +241,22 @@ def test_uint8_form_holds_the_same_images(data_root):
     assert np.array_equal(b.astype(np.float32) / 255.0, a)
     with pytest.raises(ValueError, match="no uint8"):
         datasets.load("atlas_calo", uint8=True)
+
+
+def test_atlas_calo_grid_does_not_reveal_the_class():
+    # Energy in every voxel: both particles must fill exactly the same pixels.
+    filled = []
+    for pid in (22, 211):
+        vox = np.ones((1, datasets._ATLAS_CALO_NCOLS[pid]), np.float32)
+        filled.append(datasets._atlas_calo_images(vox, pid) > 0)
+    assert filled[0].any()
+    assert np.array_equal(filled[0], filled[1])
+
+
+def test_atlas_calo_common_edges_exist_in_both_binnings():
+    for pid in (22, 211):
+        for lid, edges, _ in datasets._ATLAS_CALO_LAYERS[pid]:
+            common = datasets._ATLAS_CALO_COMMON.get(lid, ())
+            assert set(common) <= set(edges)
+            if common:       # nothing falls off either end
+                assert common[0] == edges[0] and common[-1] == edges[-1]
