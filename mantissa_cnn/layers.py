@@ -27,7 +27,7 @@ import numpy as np
 
 # Base layers + shared init/activation helpers live in mantissa_nn.
 from mantissa_nn.layers import (Dense, Flatten, Layer, Scratch, _act_id,
-                                _init_weights, share_scratch)
+                                _init_weights, forget_momentum, share_scratch)
 
 __all__ = ["Conv2D", "MaxPool2D", "Flatten", "Dense"]
 
@@ -38,6 +38,8 @@ class Conv2D(Layer):
     K: (out_c, in_c, kh, kw) float32, bias: (out_c,). Output spatial size is
     (h + 2*pad - k)//stride + 1 — floor semantics, matching the engine.
     """
+
+    params = ("K", "b")
 
     def __init__(self, out_c: int, k, stride: int = 1, pad: int = 0,
                  act: str = "relu"):
@@ -65,9 +67,6 @@ class Conv2D(Layer):
         self.out_shape = (self.out_c, oh, ow)
         return self.out_shape
 
-    def param_count(self) -> int:
-        return self.K.size + self.b.size
-
     def forward(self, X, backend, train: bool = True):
         Z, Y = self._outputs(X, train)
         in_c, in_h, in_w = self.in_shape
@@ -84,10 +83,6 @@ class Conv2D(Layer):
                                 X.shape[0], in_c, in_h, in_w, self.out_c,
                                 self.kh, self.kw, self.stride, self.pad, self.act)
         return dX
-
-    def step(self, backend, lr):
-        backend.sgd_update(self.K, self.dK, self.K.size, lr)
-        backend.sgd_update(self.b, self.db, self.b.size, lr)
 
 
 class MaxPool2D(Layer):

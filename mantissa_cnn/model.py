@@ -29,7 +29,7 @@ from mantissa_nn.batches import as_samples, check_finite, gather, infer
 
 from . import _numpy_backend
 from ._engine import cnn_engine
-from .layers import share_scratch
+from .layers import forget_momentum, share_scratch
 
 __all__ = ["Sequential"]
 
@@ -106,7 +106,9 @@ class Sequential:
     # -- training -------------------------------------------------------------
 
     def fit(self, X, y, epochs: int = 10, batch_size: int = 32,
-            lr: float = 0.01, verbose: bool = False):
+            lr: float = 0.01, verbose: bool = False, momentum: float = 0.0):
+        """Train with softmax cross-entropy and SGD, optionally with momentum
+        (0.9 is the usual value; it starts from rest in every fit)."""
         X = self._check_X(X, expect=self.layers[0].in_shape)
         check_finite(X)
         y = np.ascontiguousarray(y, dtype=np.int32).ravel()
@@ -133,6 +135,7 @@ class Sequential:
         dlog = np.empty((bs, classes), dtype=np.float32)
         Xt, yt, dlogt = Xb[:tail], yb[:tail], dlog[:tail]
 
+        forget_momentum(self.layers)
         for epoch in range(int(epochs)):
             order = self._rng.permutation(n)
             loss_sum = 0.0
@@ -156,7 +159,7 @@ class Sequential:
                 for i in range(len(self.layers) - 1, -1, -1):
                     grad = self.layers[i].backward(grad, backend, need_dx=i > 0)
                 for layer in self.layers:      # after ALL grads: dX of layer i
-                    layer.step(backend, lr)    # depends on its pre-step params
+                    layer.step(backend, lr, momentum)    # needs its old params
 
             self.history_["loss"].append(loss_sum / n)
             self.history_["acc"].append(correct / n)
@@ -164,6 +167,7 @@ class Sequential:
                 print(f"epoch {epoch + 1}/{epochs}  "
                       f"loss {self.history_['loss'][-1]:.4f}  "
                       f"acc {self.history_['acc'][-1]:.4f}")
+        forget_momentum(self.layers)
         return self
 
     # -- inference --------------------------------------------------------------

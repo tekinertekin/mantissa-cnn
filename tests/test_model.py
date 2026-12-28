@@ -126,3 +126,11 @@ def test_predict_leaves_nothing_behind():
     assert sum(l._infer.nbytes for l in net.layers) == held
     del big
     assert ref() is None
+
+
+def test_momentum_speeds_up_learning_and_restarts_each_fit():
+    X, y = quadrant_task()
+    plain = small_net().fit(X, y, epochs=2, lr=0.005)
+    fast = small_net().fit(X, y, epochs=2, lr=0.005, momentum=0.9)
+    assert fast.history_["loss"][-1] < plain.history_["loss"][-1]
+    assert not any(l._velocity for l in fast.layers)
