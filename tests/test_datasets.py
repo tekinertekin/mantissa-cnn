@@ -227,3 +227,17 @@ def test_atlas_calo_alpha_sum_and_radial_regrid():
     hot = np.argwhere(img > 1e-6)
     assert hot.shape == (1, 1 * 2) and hot[0, 0] == 2  # exactly one cell, row=layer 2
     assert abs(float(img[2, hot[0, 1]]) - 1.0) < 1e-3
+
+
+def test_uint8_form_holds_the_same_images(data_root):
+    _fake_cifar10(data_root)
+    F, yf, Ft, _ = datasets.load("cifar10")
+    U, yu, Ut, _ = datasets.load("cifar10", uint8=True)
+    assert U.dtype == np.uint8 and np.array_equal(yf, yu)
+    assert np.array_equal(U.astype(np.float32) / 255.0, F)
+    assert np.array_equal(Ut.astype(np.float32) / 255.0, Ft)
+    a = datasets.subset("cifar10", 20, 10, seed=3)[0]
+    b = datasets.subset("cifar10", 20, 10, seed=3, uint8=True)[0]
+    assert np.array_equal(b.astype(np.float32) / 255.0, a)
+    with pytest.raises(ValueError, match="no uint8"):
+        datasets.load("atlas_calo", uint8=True)

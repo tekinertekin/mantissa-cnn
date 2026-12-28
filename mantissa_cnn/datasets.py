@@ -141,30 +141,49 @@ def _load_idx_pair(images_path: Path, labels_path: Path):
     return X.reshape(-1, 1, 28, 28), y.astype(np.int32)
 
 
-def _load_cifar10(tar_path: Path):
-    def batches(names):
-        xs, ys = [], []
-        with tarfile.open(tar_path, "r:gz") as tar:
-            for member in names:
-                f = tar.extractfile(f"cifar-10-batches-py/{member}")
-                d = pickle.load(f, encoding="bytes")
-                data, labels = d[b"data"], d[b"labels"]
-                data = np.asarray(data)
-                if data.ndim != 2 or data.shape[1] != 3072:
-                    raise ValueError(f"{tar_path}:{member}: bad batch shape {data.shape}")
-                xs.append(data)
-                ys.extend(labels)
-        X = np.concatenate(xs).reshape(-1, 3, 32, 32)
-        return X, np.asarray(ys, dtype=np.int32)
+_CIFAR_TRAIN = [f"data_batch_{i}" for i in range(1, 6)]
 
-    Xtr, ytr = batches([f"data_batch_{i}" for i in range(1, 6)])
-    Xte, yte = batches(["test_batch"])
-    return Xtr, ytr, Xte, yte
+
+def _load_cifar10(tar_path: Path):
+    """One pass over the archive, whatever order its members come in, each batch
+    copied straight to its place in the final array."""
+    X = {"train": None, "test": None}
+    y = {"train": None, "test": None}
+    seen = set()
+    with tarfile.open(tar_path, "r:gz") as tar:
+        for info in tar:
+            member = info.name.rsplit("/", 1)[-1]
+            if member in _CIFAR_TRAIN:
+                split, slot, count = "train", _CIFAR_TRAIN.index(member), 5
+            elif member == "test_batch":
+                split, slot, count = "test", 0, 1
+            else:
+                continue
+            d = pickle.load(tar.extractfile(info), encoding="bytes")
+            data = np.asarray(d[b"data"])
+            if data.ndim != 2 or data.shape[1] != 3072:
+                raise ValueError(f"{tar_path}:{member}: bad batch shape {data.shape}")
+            n = len(data)
+            if X[split] is None:
+                X[split] = np.empty((count * n, 3, 32, 32), dtype=np.uint8)
+                y[split] = np.empty(count * n, dtype=np.int32)
+            if len(X[split]) != count * n:
+                raise ValueError(f"{tar_path}:{member}: {n} images, the other "
+                                 f"batches have {len(X[split]) // count}")
+            X[split][slot * n:(slot + 1) * n] = data.reshape(n, 3, 32, 32)
+            y[split][slot * n:(slot + 1) * n] = d[b"labels"]
+            seen.add(member)
+    missing = set(_CIFAR_TRAIN + ["test_batch"]) - seen
+    if missing:
+        raise ValueError(f"{tar_path}: missing {', '.join(sorted(missing))}")
+    return X["train"], y["train"], X["test"], y["test"]
 
 
 def _to_f01(X):
     """uint8 [0,255] NCHW -> C-contiguous float32 [0,1]."""
-    return np.ascontiguousarray(X.astype(np.float32) / 255.0)
+    X = np.ascontiguousarray(X, dtype=np.float32)
+    X /= 255.0
+    return X
 
 
 # -- atlas_calo: ATLAS calorimeter shower images (CERN Open Data 15012) --------
@@ -386,39 +405,33 @@ def _download_atlas_calo(d) -> None:
 
 # -- public API ---------------------------------------------------------------
 
-def load(name: str):
+def load(name: str, uint8: bool = False):
     """Load dataset ``name`` -> (X_train, y_train, X_test, y_test) as NCHW
     float32 in [0, 1], int32 labels.
 
+    uint8=True returns the images as stored, a quarter of the size.
+    ``Sequential`` takes them as they are and scales each batch itself, with
+    the same result. atlas_calo has no uint8 form.
+
     Never downloads: raises FileNotFoundError with the exact fix command if
-    any file is missing. For a benchmark-sized slice prefer subset(), which
-    converts only the slice to float32 (4x lower peak RAM on the full set).
+    any file is missing. For a benchmark-sized slice prefer subset().
     """
-    if name not in DATASETS:
-        raise KeyError(f"unknown dataset {name!r}; available: {', '.join(DATASETS)}")
     if name == "atlas_calo":
+        _no_uint8(uint8)
         return _atlas_calo_load()
-    spec = DATASETS[name]
-    d = data_dir() / name
-    paths = [d / f for f in spec.files]
-    if not all(p.is_file() for p in paths):
-        raise FileNotFoundError(
-            f"dataset {name!r} not downloaded — run: {download_command(name)}")
-    if name == "cifar10":
-        Xtr, ytr, Xte, yte = _load_cifar10(paths[0])
-    else:
-        Xtr, ytr = _load_idx_pair(paths[0], paths[1])
-        Xte, yte = _load_idx_pair(paths[2], paths[3])
-    return _to_f01(Xtr), ytr, _to_f01(Xte), yte
+    Xtr, ytr, Xte, yte = _load_u8(name)
+    if not uint8:
+        Xtr, Xte = _to_f01(Xtr), _to_f01(Xte)
+    return Xtr, ytr, Xte, yte
+
+
+def _no_uint8(asked):
+    if asked:
+        raise ValueError("atlas_calo stores energies, not pixels: no uint8 form")
 
 
 def _load_u8(name: str):
-    """load() without the float conversion: uint8 NCHW, int32 labels.
-
-    Internal. subset() slices these and converts only the slice, so peak RAM
-    is the raw bytes plus the subset — not a float32 copy of the full set
-    (4x the bytes; measured 1.26 GB peak RSS on the cifar10 benchmark worker
-    before this split, dataset load dominating every contender's number)."""
+    """uint8 NCHW images, int32 labels."""
     if name not in DATASETS:
         raise KeyError(f"unknown dataset {name!r}; available: {', '.join(DATASETS)}")
     spec = DATASETS[name]
@@ -434,24 +447,27 @@ def _load_u8(name: str):
     return Xtr, ytr, Xte, yte
 
 
-def subset(name: str, n_train: int, n_test: int, seed: int = 0):
+def subset(name: str, n_train: int, n_test: int, seed: int = 0,
+           uint8: bool = False):
     """Seeded stratified subset -> (X_train, y_train, X_test, y_test).
 
     Per-class quotas are as equal as the class counts allow (largest-
     remainder split of n over the classes present). The benchmark protocol
-    uses subset("...", 2000, 1000, seed=0). Slices the raw uint8 arrays and
-    converts only the slice to float32 — same values as slicing load()'s
-    output, at a fraction of the peak RAM (see _load_u8).
+    uses subset("...", 2000, 1000, seed=0). Only the chosen images are ever
+    converted to float32, or none with uint8=True (see load()).
 
     atlas_calo has no uint8 form; its subset reads only the selected voxel
     rows (memory-mapped) and builds shower images for just those."""
     if name == "atlas_calo":
+        _no_uint8(uint8)
         return _atlas_calo_load((n_train, n_test), seed)
     Xtr, ytr, Xte, yte = _load_u8(name)
     itr = _stratified_indices(ytr, n_train, np.random.default_rng(seed))
     ite = _stratified_indices(yte, n_test, np.random.default_rng(seed + 1))
-    return (_to_f01(Xtr[itr]), ytr[itr],
-            _to_f01(Xte[ite]), yte[ite])
+    Xtr, ytr, Xte, yte = Xtr[itr], ytr[itr], Xte[ite], yte[ite]
+    if not uint8:
+        Xtr, Xte = _to_f01(Xtr), _to_f01(Xte)
+    return Xtr, ytr, Xte, yte
 
 
 def _stratified_indices(y, n, rng):
