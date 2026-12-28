@@ -22,8 +22,8 @@ pytest                      # run the test suite
 
 Every layer runs on one of two backends, selected per model:
 
-- `backend="mantissa"` (default) — primitives run in the mantissa C core; falls
-  back to NumPy automatically if the shared library is missing or too old.
+- `backend="mantissa"` (default) — primitives run in the mantissa C core; raises
+  with the install command if the engine is missing or too old.
 - `backend="numpy"` — a pure-NumPy reference, useful for debugging and for
   running without the compiled core.
 

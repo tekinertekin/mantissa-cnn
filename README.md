@@ -17,9 +17,9 @@ as a fallback when the engine is absent.
 
 Deliberately minimal: NCHW float32 images, integer class labels, softmax
 cross-entropy, plain SGD. No autograd graph, no optimizer zoo, no data
-augmentation. Layers allocate their forward/backward scratch once per batch
-shape and reuse it across batches and epochs — steady-state training does no
-per-batch allocation.
+augmentation. Scratch memory is allocated once and reused, and only what the
+backward pass needs is kept: predicting with `minivgg` adds a few MiB, not
+hundreds.
 
 ## The mantissa family
 
@@ -43,11 +43,10 @@ on — ⭐ marks where you are, and every other name links to its repo.
 pip install mantissa-cnn
 ```
 
-Requires the engine `mantissa-core >= 0.2.1` (the release that adds the CNN
-primitives). From a checkout (works today, no PyPI needed): clone this repo
-next to [mantissa](https://github.com/tekinertekin/mantissa), build the
-engine (`make dist` there), then `pip install -e .` here — the package finds
-the sibling checkout automatically.
+From a checkout: clone [mantissa](https://github.com/tekinertekin/mantissa),
+[mantissa-nn](https://github.com/tekinertekin/mantissa-nn) and this repo, then
+`pip install ./mantissa ./mantissa-nn` and `pip install -e ./mantissa-cnn`. The
+engine must be `mantissa-core >= 0.2.12`.
 
 ## Quickstart
 
@@ -186,6 +185,9 @@ per dataset is in [Results](#results)):
 The last is not a photo: it is a calorimeter shower rendered as a
 `(depth × radius)` energy map — see below. `datasets.load(name)` →
 `(X_train, y_train, X_test, y_test)`, NCHW float32 in [0, 1], int32 labels.
+With `uint8=True` the images stay uint8, a quarter of the memory (CIFAR-10: 266
+MiB peak instead of 968); `fit` and `predict` take them as they are and scale
+each batch, with identical results.
 `datasets.subset(name, n_train, n_test, seed)` gives seeded stratified
 subsets (the benchmark protocol uses 2000/1000).
 
@@ -206,15 +208,23 @@ The record ships each shower as a flat list of per-voxel energies (the ATLAS
 [AtlFast3](https://arxiv.org/abs/2109.02551) fast-simulation GAN training
 samples — Aad et al., *Comput. Softw. Big Sci.* **6**, 7, 2022). But the
 voxels are spatial: each has a radius `r` and azimuth `α` within its layer.
-The loader averages over `α` (showers are ~azimuthally symmetric) and regrids
-each layer's radial bins onto a common axis, producing a **(24 layer × 24
+The loader averages over `α` (showers are ~azimuthally symmetric) and places
+each layer's radial bins on a common axis, producing a **(24 layer × 24
 radius)** energy map — depth down the rows, lateral spread across the
-columns. Photons light the top (electromagnetic) rows; pions also light the
-deep (hadronic) rows. That is exactly the local, translation-shared spatial
+columns. That is exactly the local, translation-shared spatial
 structure a convolution is built to read — a CNN honestly fits here, not by
 analogy to photographs but because a shower *is* a 2-D pattern of energy. One
 channel: this record stores energy only (the CMS ECAL image sets add a timing
 channel); a fabricated second channel would be dishonest.
+
+The record bins photons and pions differently (16 radial bins against 10 in
+layer 1, and two deep layers only pions have). Up to v0.2.2 the loader kept
+that, so each class filled its own set of pixels and the grid alone gave the
+answer: a linear classifier shown only *which* pixels were non-zero scored
+99.8%. Both classes are now summed onto the bin edges they share, and the two
+pion-only layers are dropped. The same mask classifier now gets 93.2% (8000
+train, 4000 test events): that part is physics, how far and how deep a shower
+spreads, and it is the number a network on these images has to beat.
 
 ## Results
 
