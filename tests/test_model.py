@@ -136,6 +136,16 @@ def test_momentum_speeds_up_learning_and_restarts_each_fit():
     assert not any(l._velocity for l in fast.layers)
 
 
+def test_the_ramp_ends_with_the_last_step(monkeypatch):
+    """Too short a plan raises, too long a one stops above zero. The batches here do
+    not come out even."""
+    seen = []
+    monkeypatch.setattr("mantissa_nn.optim.ramp", lambda t, n: seen.append((t, n)) or 1.0)
+    X, y = quadrant_task()                      # 160 images
+    small_net().fit(X, y, epochs=2, batch_size=48, lr=0.01, ramp=True)
+    assert seen == [(t, 8) for t in range(1, 8 + 1)]
+
+
 def test_divergence_is_an_error():
     X, y = quadrant_task()
     with np.errstate(all="ignore"), pytest.raises(ValueError, match="diverged: lr=1e"):

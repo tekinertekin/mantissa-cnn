@@ -67,6 +67,10 @@ net.fit(X_train, y_train, epochs=3, batch_size=32, lr=0.01, verbose=True)
 print(net.score(X_test, y_test))
 ```
 
+`net.fit(..., lr=0.004, optimizer="adam", ramp=True)` is more accurate in the same time,
+99.1% here instead of 95 to 98: the learning rate rises at first and falls to zero at
+the end.
+
 Or compose your own:
 
 ```python

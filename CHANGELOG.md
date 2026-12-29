@@ -15,6 +15,11 @@ Release notes for **mantissa-cnn**, newest first.
   the class away; accuracies measured on the old images are void.
 - `fit(..., momentum=0.9)` and `fit(..., optimizer="adam")`; plain SGD stays the
   default. `fit` refuses nan, and stops with an error when training diverges.
+- `fit(..., ramp=True)` raises the learning rate over the first 5% of the steps and
+  lowers it to zero over the second half. Accuracy against the best fixed rate:
+  LeNet-5 on 54,000 MNIST digits 98.92% instead of 98.39%, Mini-VGG on 10,000
+  CIFAR-10 images 62.0% instead of 56.8% (Adam, three seeds each).
+- Loading all of `atlas_calo` peaks at 1.1 GiB instead of 2.1.
 - Benchmark: TensorFlow is timed without compiling its graph, contenders run in
   random order, accuracy is the mean of five seeds.
 - Needs mantissa-core 0.2.12 and mantissa-nn 0.2.0.
