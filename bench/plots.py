@@ -3,7 +3,7 @@ by bench.speed / bench.accuracy) and writes PNGs to assets/.
 
 Figures (matplotlib, no seaborn, one chart per file):
   assets/fit_time.png   median fit seconds per (arch, dataset), grouped bars
-                        per contender, log scale — one row per architecture
+                        per contender — one row per architecture
   assets/accuracy.png   test accuracy per (arch, dataset) per contender,
   assets/peak_rss.png   peak RSS per contender (import + fit), grouped bars
                         for the two representative pairs
@@ -92,7 +92,7 @@ def _contender_order(per_pair):
     return [c for c in ORDER if c in seen] + sorted(seen - set(ORDER))
 
 
-def _grouped_bars(ax, contenders, datasets, values, log=False, fmt="{:.2f}"):
+def _grouped_bars(ax, contenders, datasets, values, fmt="{:.2f}"):
     """values[contender][dataset] -> float. One group per dataset."""
     n_series = len(contenders)
     x = np.arange(len(datasets))
@@ -116,15 +116,11 @@ def _grouped_bars(ax, contenders, datasets, values, log=False, fmt="{:.2f}"):
     ax.set_xticklabels(datasets)
     ax.set_axisbelow(True)
     ax.grid(axis="x", visible=False)
-    if log:
-        ax.set_yscale("log")
-        # headroom for the rotated value labels + legend row above tall bars
-        ax.set_ylim(min(all_h) / 3.0, max(all_h) * 14.0)
-    else:
-        ax.margins(y=0.18)
+    # headroom for the rotated value labels + legend row above tall bars
+    ax.set_ylim(0, max(all_h) * 1.3)
 
 
-def _two_arch_figure(per_pair, datasets, archs, ylabel, title, env, log,
+def _two_arch_figure(per_pair, datasets, archs, ylabel, title, env,
                      fmt, legend_loc, ylim=None):
     """One row of grouped bars per architecture; shared legend on top row."""
     contenders = _contender_order(per_pair)
@@ -134,7 +130,7 @@ def _two_arch_figure(per_pair, datasets, archs, ylabel, title, env, log,
         values = {c: {d: per_pair[f"{arch}/{d}"][c] for d in datasets
                       if c in per_pair.get(f"{arch}/{d}", {})}
                   for c in contenders}
-        _grouped_bars(ax, contenders, datasets, values, log=log, fmt=fmt)
+        _grouped_bars(ax, contenders, datasets, values, fmt=fmt)
         ax.set_ylabel(ylabel)
         if ylim is not None:
             ax.set_ylim(*ylim)
@@ -159,9 +155,9 @@ def plot_fit_time(speed):
     r = speed["protocol"]["repeats"]
     fig = _two_arch_figure(
         per_pair, datasets, archs,
-        ylabel="median fit time — s (log scale)",
+        ylabel="median fit time — s",
         title=f"Training time — median of {r} fits in random order",
-        env=speed["env"], log=True, fmt="{:.2f}", legend_loc="upper left")
+        env=speed["env"], fmt="{:.2f}", legend_loc="upper left")
     _save(fig, "fit_time.png")
 
 
@@ -177,7 +173,7 @@ def plot_accuracy(acc):
         ylabel="test accuracy",
         title=f"Test accuracy — {e} epochs on {n} samples, mean of "
               f"{len(acc['protocol']['seeds'])} seeds",
-        env=acc["env"], log=False, fmt="{:.3f}", legend_loc="lower right",
+        env=acc["env"], fmt="{:.3f}", legend_loc="lower right",
         ylim=(0, 1.12))
     for ax in fig.axes:
         ax.set_yticks(np.arange(0, 1.01, 0.2))
