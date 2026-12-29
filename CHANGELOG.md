@@ -4,6 +4,13 @@ Release notes for **mantissa-cnn**, newest first.
 
 ---
 
+## v0.3.1 — unreleased
+
+- Predictions use the matrix unit of both core clusters of an M4: 10 to 20% faster,
+  with the same results.
+- Training peaks 7 to 13 MiB lower on the larger models (mantissa-nn 0.2.1).
+- Needs mantissa-core 0.2.13 and mantissa-nn 0.2.1.
+
 ## v0.3.0 (December 29, 2026)
 
 - Layers keep only what the backward pass reads and share the rest of their

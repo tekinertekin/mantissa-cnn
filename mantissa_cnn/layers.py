@@ -69,10 +69,12 @@ class Conv2D(Layer):
 
     def forward(self, X, backend, train: bool = True):
         Z, Y = self._outputs(X, train)
-        in_c, in_h, in_w = self.in_shape
-        backend.conv2d_forward(X, self.K, self.b, Z, Y,
-                               X.shape[0], in_c, in_h, in_w, self.out_c,
-                               self.kh, self.kw, self.stride, self.pad, self.act)
+        shape = (X.shape[0], *self.in_shape, self.out_c, self.kh, self.kw,
+                 self.stride, self.pad, self.act)
+        if train:
+            backend.conv2d_forward(X, self.K, self.b, Z, Y, *shape)
+        else:
+            backend.conv2d_predict(X, self.K, self.b, Y, *shape)
         return Y
 
     def backward(self, dY, backend, need_dx: bool = True):

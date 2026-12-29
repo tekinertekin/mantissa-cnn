@@ -6,7 +6,7 @@
 >>> net.fit(X_train, y_train, epochs=3)
 >>> print(net.score(X_test, y_test))
 
-The default backend is the mantissa C engine (>= 0.2.12);
+The default backend is the mantissa C engine (>= 0.2.13);
 ``backend="numpy"`` selects the pure-numpy reference implementation.
 """
 from ._engine import MANTISSA_MIN_VERSION, MANTISSA_PIP_NAME, cnn_engine, load_mantissa
