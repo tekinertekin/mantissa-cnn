@@ -250,19 +250,19 @@ convolutional layers, so it cannot run these architectures.
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 0.114 | 3.0 | 45 | 0.743 ± 0.049 |
-| vanilla numpy | 0.589 | 39.9 | 73 | as ours |
-| torch | 0.507 | 12.7 | 328 | 0.788 ± 0.032 |
-| tensorflow | 0.389 | 40.5 | 515 | 0.823 ± 0.036 |
+| **ours (mantissa)** | 0.080 | 2.9 | 48 | 0.743 ± 0.049 |
+| vanilla numpy | 0.587 | 40.2 | 74 | as ours |
+| torch | 0.512 | 12.9 | 328 | 0.788 ± 0.032 |
+| tensorflow | 0.399 | 41.0 | 516 | 0.823 ± 0.036 |
 
 **Mini-VGG on CIFAR-10** (32×32 RGB — the heavy, 3×3-block workload):
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 0.929 | 41.6 | 107 | 0.291 ± 0.038 |
-| vanilla numpy | 9.110 | 552.1 | 241 | as ours |
-| torch | 6.357 | 221.9 | 759 | 0.283 ± 0.067 |
-| tensorflow | 2.580 | 142.9 | 692 | 0.233 ± 0.048 |
+| **ours (mantissa)** | 0.824 | 37.2 | 105 | 0.291 ± 0.038 |
+| vanilla numpy | 9.211 | 568.0 | 231 | as ours |
+| torch | 6.570 | 230.4 | 774 | 0.283 ± 0.067 |
+| tensorflow | 2.795 | 146.6 | 673 | 0.233 ± 0.048 |
 
 ![median fit time per architecture/dataset per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/fit_time.png)
 ![test accuracy per architecture/dataset](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/accuracy.png)
@@ -270,16 +270,16 @@ convolutional layers, so it cannot run these architectures.
 
 **What the numbers say**, over all six datasets:
 
-- **LeNet-5: ours is fastest.** torch takes 4.3–4.5× as long to fit, tensorflow
-  3.2–3.4×. On predict torch, the nearest, takes 3.1–4.4× as long.
-- **Mini-VGG: the same.** tensorflow takes 2.5–2.9× as long to fit, torch 5.8–6.8×.
-  On predict both take at least 2.9× as long.
+- **LeNet-5: ours is fastest.** torch takes 6.2–6.8× as long to fit, tensorflow
+  4.7–5.0×. On predict torch, the nearest, takes 3.4–4.5× as long.
+- **Mini-VGG: the same.** tensorflow takes 3.0–3.4× as long to fit, torch 6.7–8.0×.
+  On predict both take at least 3.4× as long.
 - **These are numbers for an M4.** There mantissa-core runs the larger layers on the
   [matrix unit](https://github.com/tekinertekin/mantissa#the-matrix-unit-arm-sme2).
   Without it Mini-VGG was only 1.03–1.16× ahead of tensorflow, so expect
   smaller margins on other machines.
 - **Memory: a fifth to a ninth of the frameworks'.** The nearest framework needs
-  5.0–9.3× as much. Part of that is what importing it costs, part is that ours
+  4.7–9.1× as much. Part of that is what importing it costs, part is that ours
   keeps only what the backward pass reads.
 - **Accuracy does not separate the contenders.** Three epochs on 2000 images
   leave every network half trained, and the seed alone moves the score by several
