@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from mantissa_nn.batches import as_samples, check_finite, gather, infer
+from mantissa_nn.batches import (as_samples, check_diverged, check_finite, gather,
+                                 infer)
 
 from . import _numpy_backend
 from ._engine import cnn_engine
@@ -161,6 +162,7 @@ class Sequential:
                 for layer in self.layers:      # after ALL grads: dX of layer i
                     layer.step(backend, lr, momentum)    # needs its old params
 
+            check_diverged(loss_sum, self.layers, lr)
             self.history_["loss"].append(loss_sum / n)
             self.history_["acc"].append(correct / n)
             if verbose:

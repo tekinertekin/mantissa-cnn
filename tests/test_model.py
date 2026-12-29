@@ -134,3 +134,9 @@ def test_momentum_speeds_up_learning_and_restarts_each_fit():
     fast = small_net().fit(X, y, epochs=2, lr=0.005, momentum=0.9)
     assert fast.history_["loss"][-1] < plain.history_["loss"][-1]
     assert not any(l._velocity for l in fast.layers)
+
+
+def test_divergence_is_an_error():
+    X, y = quadrant_task()
+    with np.errstate(all="ignore"), pytest.raises(ValueError, match="diverged: lr=1e"):
+        small_net().fit(X, y, epochs=3, lr=1e10)
