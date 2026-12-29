@@ -436,7 +436,8 @@ def load(name: str, uint8: bool = False):
         return _atlas_calo_load()
     Xtr, ytr, Xte, yte = _load_u8(name)
     if not uint8:
-        Xtr, Xte = _to_f01(Xtr), _to_f01(Xte)
+        Xtr = _to_f01(Xtr)          # one at a time: each frees its uint8 source
+        Xte = _to_f01(Xte)
     return Xtr, ytr, Xte, yte
 
 
