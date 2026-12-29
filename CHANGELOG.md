@@ -4,7 +4,7 @@ Release notes for **mantissa-cnn**, newest first.
 
 ---
 
-## v0.3.0 — unreleased
+## v0.3.0 (December 29, 2026)
 
 - Layers keep only what the backward pass reads and share the rest of their
   memory. One training step and a prediction add, with identical results:
