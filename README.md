@@ -250,7 +250,7 @@ convolutional layers, so it cannot run these architectures.
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 0.080 | 2.9 | 48 | 0.743 ± 0.049 |
+| **ours (mantissa)** | 0.080 | 2.9 | 48 | 0.739 ± 0.053 |
 | vanilla numpy | 0.587 | 40.2 | 74 | as ours |
 | torch | 0.512 | 12.9 | 328 | 0.788 ± 0.032 |
 | tensorflow | 0.399 | 41.0 | 516 | 0.823 ± 0.036 |
@@ -259,7 +259,7 @@ convolutional layers, so it cannot run these architectures.
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 0.824 | 37.2 | 105 | 0.291 ± 0.038 |
+| **ours (mantissa)** | 0.824 | 37.2 | 105 | 0.291 ± 0.030 |
 | vanilla numpy | 9.211 | 568.0 | 231 | as ours |
 | torch | 6.570 | 230.4 | 774 | 0.283 ± 0.067 |
 | tensorflow | 2.795 | 146.6 | 673 | 0.233 ± 0.048 |
@@ -284,7 +284,7 @@ convolutional layers, so it cannot run these architectures.
 - **Accuracy does not separate the contenders.** Three epochs on 2000 images
   leave every network half trained, and the seed alone moves the score by several
   points. Five are too
-  few to compare by: ours scores 0.743 here on LeNet-5/MNIST and 0.788 over 60
+  few to compare by: ours scores 0.739 here on LeNet-5/MNIST and 0.788 over 60
   seeds, torch's number.
 - **`atlas_calo`** (photon against pion showers): 0.82–0.93. A linear
   classifier that sees only *which* pixels are lit reaches 0.932, with four times
