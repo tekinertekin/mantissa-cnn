@@ -35,6 +35,7 @@ on — ⭐ marks where you are, and every other name links to its repo.
       - [mantissa-interpret](https://github.com/tekinertekin/mantissa-interpret) — CNN interpretability (occlusion, saliency, Grad-CAM)
       - [mantissa-embed](https://github.com/tekinertekin/mantissa-embed) — CNN metric learning (image embeddings for similarity & retrieval)
     - [mantissa-mlp](https://github.com/tekinertekin/mantissa-mlp) — multilayer perceptrons, fully-connected nets
+    - [mantissa-rnn](https://github.com/tekinertekin/mantissa-rnn) — a simple recurrent network for sequences
 
 
 ## Install
@@ -245,19 +246,19 @@ convolutional layers, so it cannot run these architectures.
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 0.208 | 6.0 | 46 | 0.743 ± 0.049 |
-| vanilla numpy | 0.614 | 41.8 | 74 | as ours |
-| torch | 0.531 | 13.5 | 313 | 0.788 ± 0.032 |
-| tensorflow | 0.414 | 42.1 | 508 | 0.823 ± 0.036 |
+| **ours (mantissa)** | 0.160 | 5.2 | 45 | 0.743 ± 0.049 |
+| vanilla numpy | 0.591 | 41.1 | 73 | as ours |
+| torch | 0.511 | 13.8 | 329 | 0.788 ± 0.032 |
+| tensorflow | 0.388 | 41.6 | 515 | 0.823 ± 0.036 |
 
 **Mini-VGG on CIFAR-10** (32×32 RGB — the heavy, 3×3-block workload):
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 2.739 | 137.3 | 104 | 0.291 ± 0.038 |
-| vanilla numpy | 9.276 | 557.9 | 237 | as ours |
-| torch | 6.489 | 226.9 | 768 | 0.283 ± 0.067 |
-| tensorflow | 2.666 | 144.6 | 707 | 0.233 ± 0.048 |
+| **ours (mantissa)** | 2.409 | 118.0 | 114 | 0.291 ± 0.038 |
+| vanilla numpy | 9.578 | 569.3 | 237 | as ours |
+| torch | 6.416 | 230.2 | 814 | 0.283 ± 0.067 |
+| tensorflow | 2.798 | 149.3 | 731 | 0.233 ± 0.048 |
 
 ![median fit time per architecture/dataset per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/fit_time.png)
 ![test accuracy per architecture/dataset](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/accuracy.png)
@@ -265,13 +266,12 @@ convolutional layers, so it cannot run these architectures.
 
 **What the numbers say**, over all six datasets:
 
-- **LeNet-5: ours is fastest.** torch takes 2.6–2.9× as long to fit, tensorflow
-  2.0–2.2×; predict is 1.8–2.3× ahead of torch.
-- **Mini-VGG: tensorflow fits 3–9% faster than ours**, torch takes 2.0–2.4× as
-  long. On predict ours leads, by 4–5% on most sets, which is little more than
-  noise.
+- **LeNet-5: ours is fastest.** torch takes 3.1–3.4× as long to fit, tensorflow
+  2.3–2.5×; predict is 2.0–2.7× ahead of torch.
+- **Mini-VGG: ours is ahead here too, by less.** tensorflow takes 1.03–1.16× as
+  long to fit, torch 2.3–2.7×. On predict both take at least 1.2× as long.
 - **Memory: a fifth to a ninth of the frameworks'.** The nearest framework needs
-  4.6–8.9× as much. Part of that is what importing it costs, part is that ours
+  5.0–8.7× as much. Part of that is what importing it costs, part is that ours
   keeps only what the backward pass reads.
 - **Accuracy does not separate the contenders.** Three epochs on 2000 images
   leave every network half trained, and the seed alone moves the score by several
@@ -290,7 +290,8 @@ framework's defaults and recorded in the JSON. All raw samples live in
 `bench/results/` (regenerable, gitignored).
 
 **Environment.** Apple M4 · Python 3.9.6 · numpy 2.0.2 · torch 2.8.0 ·
-tensorflow 2.20.0 · mantissa 0.2.12 · 2026-12-28.
+tensorflow 2.20.0 · mantissa 0.2.12 · speed 2026-12-29,
+accuracy 2026-12-28.
 Reproduce: `python -m bench.speed && python -m bench.accuracy && python -m
 bench.plots`.
 <!-- END:BENCH -->
