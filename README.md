@@ -16,7 +16,7 @@ float32 buffers. A pure-numpy backend with the identical call signatures
 as a fallback when the engine is absent.
 
 Deliberately minimal: NCHW float32 images, integer class labels, softmax
-cross-entropy, plain SGD. No autograd graph, no optimizer zoo, no data
+cross-entropy, SGD with optional momentum or Adam. No autograd graph, no data
 augmentation. Scratch memory is allocated once and reused, and only what the
 backward pass needs is kept: predicting with `minivgg` adds a few MiB, not
 hundreds.

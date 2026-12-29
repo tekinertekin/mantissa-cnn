@@ -27,10 +27,11 @@ import numpy as np
 
 from mantissa_nn.batches import (as_samples, check_diverged, check_finite, gather,
                                  infer)
+from mantissa_nn.optim import make_optimizer
 
 from . import _numpy_backend
 from ._engine import cnn_engine
-from .layers import forget_momentum, share_scratch
+from .layers import share_scratch
 
 __all__ = ["Sequential"]
 
@@ -107,9 +108,13 @@ class Sequential:
     # -- training -------------------------------------------------------------
 
     def fit(self, X, y, epochs: int = 10, batch_size: int = 32,
-            lr: float = 0.01, verbose: bool = False, momentum: float = 0.0):
-        """Train with softmax cross-entropy and SGD, optionally with momentum
-        (0.9 is the usual value; it starts from rest in every fit)."""
+            lr: float = 0.01, verbose: bool = False, momentum: float = 0.0,
+            optimizer: str = "sgd"):
+        """Train with softmax cross-entropy.
+
+        optimizer: "sgd", optionally with momentum (0.9 is the usual value), or
+        "adam", which wants a smaller lr: 0.001 to 0.003. Either starts from
+        rest in every fit."""
         X = self._check_X(X, expect=self.layers[0].in_shape)
         check_finite(X)
         y = np.ascontiguousarray(y, dtype=np.int32).ravel()
@@ -136,7 +141,7 @@ class Sequential:
         dlog = np.empty((bs, classes), dtype=np.float32)
         Xt, yt, dlogt = Xb[:tail], yb[:tail], dlog[:tail]
 
-        forget_momentum(self.layers)
+        opt = make_optimizer(optimizer, self.layers, lr, momentum)
         for epoch in range(int(epochs)):
             order = self._rng.permutation(n)
             loss_sum = 0.0
@@ -159,8 +164,7 @@ class Sequential:
                 grad = bd
                 for i in range(len(self.layers) - 1, -1, -1):
                     grad = self.layers[i].backward(grad, backend, need_dx=i > 0)
-                for layer in self.layers:      # after ALL grads: dX of layer i
-                    layer.step(backend, lr, momentum)    # needs its old params
+                opt.step(backend)      # after all gradients: dX needs the old weights
 
             check_diverged(loss_sum, self.layers, lr)
             self.history_["loss"].append(loss_sum / n)
@@ -169,7 +173,7 @@ class Sequential:
                 print(f"epoch {epoch + 1}/{epochs}  "
                       f"loss {self.history_['loss'][-1]:.4f}  "
                       f"acc {self.history_['acc'][-1]:.4f}")
-        forget_momentum(self.layers)
+        opt.close()
         return self
 
     # -- inference --------------------------------------------------------------
