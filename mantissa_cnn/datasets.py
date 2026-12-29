@@ -352,17 +352,22 @@ def _atlas_calo_load(subset_ns=None, seed=0):
                     raise ValueError(f"class {c} has only {len(pools[c])} "
                                      f"samples, need {counts[c]}")
                 sel.append(rng.permutation(pools[c])[:counts[c]])
-        Xs, ys = [], []
+        # Deterministic shuffle so the two class blocks are interleaved: sample i
+        # of the blocks laid end to end goes to row at[i].
+        n = sum(len(rows) for rows in sel)
+        at = np.random.default_rng(1000 * (seed + 1) + which).permutation(n).argsort()
+        X = np.empty((n, 1, _ATLAS_CALO_NLAYERS, _ATLAS_CALO_NR), dtype=np.float32)
+        y = np.empty(n, dtype=np.int32)
+        done = 0
         for c in range(2):
             rows = np.sort(np.asarray(sel[c]))           # sorted mmap read
-            vox = np.asarray(mm[c][rows])
-            Xs.append(_atlas_calo_images(vox, _ATLAS_CALO_CLASS_PID[c]))
-            ys.append(np.full(len(rows), c, dtype=np.int32))
-        X = np.concatenate(Xs)
-        y = np.concatenate(ys)
-        # Deterministic shuffle so the two class blocks are interleaved.
-        p = np.random.default_rng(1000 * (seed + 1) + which).permutation(len(y))
-        return np.ascontiguousarray(X[p]), y[p]
+            for start in range(0, len(rows), 4096):
+                part = rows[start:start + 4096]
+                to = at[done:done + len(part)]
+                X[to] = _atlas_calo_images(mm[c][part], _ATLAS_CALO_CLASS_PID[c])
+                y[to] = c
+                done += len(part)
+        return X, y
 
     if subset_ns is None:
         Xtr, ytr = gather(0, None)
