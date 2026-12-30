@@ -4,7 +4,7 @@ Release notes for **mantissa-cnn**, newest first.
 
 ---
 
-## v0.3.1 — unreleased
+## v0.3.1 (December 30, 2026)
 
 - Predictions use the matrix unit of both core clusters of an M4: 10 to 20% faster,
   with the same results.
