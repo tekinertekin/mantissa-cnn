@@ -242,7 +242,8 @@ epochs, seed 0 — on stratified 2000-train / 1000-test subsets, CPU only.
 Fit wall-time is the median of 5 repeats, contenders in random order; test
 accuracy is the mean and standard deviation over 5 seeds; peak RSS is one fresh
 subprocess per (contender, pair) that fits and predicts once, import cost
-included. `vanilla numpy` is
+included; torch predicts in batches of 32 there, as the others do by
+themselves, because all 1000 images at once cost it up to 500 MB more. `vanilla numpy` is
 this package's pure-numpy reference backend — no mantissa engine — showing
 what the C core buys. scikit-learn is deliberately absent: it offers no
 convolutional layers, so it cannot run these architectures.
@@ -251,19 +252,19 @@ convolutional layers, so it cannot run these architectures.
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 0.060 | 2.2 | 49 | 0.743 ± 0.049 |
-| vanilla numpy | 0.595 | 32.3 | 74 | as ours |
-| torch | 0.519 | 13.3 | 329 | 0.788 ± 0.032 |
+| **ours (mantissa)** | 0.060 | 2.2 | 44 | 0.743 ± 0.049 |
+| vanilla numpy | 0.595 | 32.3 | 73 | as ours |
+| torch | 0.519 | 13.3 | 254 | 0.788 ± 0.032 |
 | tensorflow | 0.391 | 42.6 | 516 | 0.823 ± 0.036 |
 
 **Mini-VGG on CIFAR-10** (32×32 RGB — the heavy, 3×3-block workload):
 
 | contender | fit (s) ↓ | predict (ms) ↓ | peak RSS (MB) ↓ | test acc |
 |-----------|----------:|---------------:|----------------:|---------:|
-| **ours (mantissa)** | 0.759 | 32.8 | 100 | 0.292 ± 0.031 |
-| vanilla numpy | 9.311 | 464.1 | 234 | as ours |
-| torch | 6.376 | 221.4 | 760 | 0.283 ± 0.067 |
-| tensorflow | 2.639 | 140.6 | 678 | 0.233 ± 0.048 |
+| **ours (mantissa)** | 0.759 | 32.8 | 95 | 0.292 ± 0.031 |
+| vanilla numpy | 9.311 | 464.1 | 233 | as ours |
+| torch | 6.376 | 221.4 | 312 | 0.283 ± 0.067 |
+| tensorflow | 2.639 | 140.6 | 743 | 0.233 ± 0.048 |
 
 ![median fit time per architecture/dataset per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/fit_time.png)
 ![test accuracy per architecture/dataset](https://raw.githubusercontent.com/tekinertekin/mantissa-cnn/main/assets/accuracy.png)
@@ -279,9 +280,9 @@ convolutional layers, so it cannot run these architectures.
   [matrix unit](https://github.com/tekinertekin/mantissa#the-matrix-unit-arm-sme2).
   Without it Mini-VGG was only 1.03–1.16× ahead of tensorflow, so expect
   smaller margins on other machines.
-- **Memory: a quarter to a tenth of the frameworks'.** The nearest framework needs
-  4.4–9.6× as much. Part of that is what importing it costs, part is that ours
-  keeps only what the backward pass reads.
+- **Memory: torch needs 3.3–6.0× as much, tensorflow 7.8–12.3×.** Most of that is
+  the price of importing them: 172 MB for torch and 459 for tensorflow before any
+  work, 21 for ours. The rest is that ours keeps only what the backward pass reads.
 - **Accuracy does not separate the contenders.** Three epochs on 2000 images
   leave every network half trained, and the seed alone moves the score by several
   points. Five are too
