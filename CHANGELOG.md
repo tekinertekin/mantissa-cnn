@@ -4,6 +4,17 @@ Release notes for **mantissa-cnn**, newest first.
 
 ---
 
+## v0.4.0 (January 1, 2027)
+
+- Training repeats the C calls of its first batch without the Python in between: on an M4
+  `lenet5` takes 0.88 of the time and `minivgg` 0.98 to 0.99, with the same weights.
+- `MaxPool2D` no longer keeps the place of every maximum. `alexnet_small` peaks 4 MiB
+  lower and a VGG-11 8, at the same speed and with the same weights. With Adam,
+  `alexnet_small` needs another 27 MiB less (mantissa-nn 0.3.0).
+- mantissa-core 0.2.14, for the matrix unit of an M4: training `lenet5` takes 0.85 of the
+  time and `minivgg` 0.95; predicting with `alexnet_small` peaks at 114 MiB instead of 139.
+- Needs mantissa-core 0.3.0 and mantissa-nn 0.3.0.
+
 ## v0.3.1 (December 30, 2026)
 
 - Predictions use the matrix unit of both core clusters of an M4: 10 to 20% faster,

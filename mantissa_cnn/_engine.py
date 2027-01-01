@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from mantissa_nn._engine import MANTISSA_PIP_NAME, load_mantissa
 
-# First release with a convolution made for predictions.
-MANTISSA_MIN_VERSION = "0.2.13"
+# First release with a pooling gradient that needs no argmax.
+MANTISSA_MIN_VERSION = "0.3.0"
 
 _tk = None  # process-wide engine singleton (one dylib load)
 
@@ -25,7 +25,7 @@ def cnn_engine():
     global _tk
     if _tk is None:
         tk = load_mantissa().Mantissa()
-        if not hasattr(tk, "prepare_int8"):
+        if not hasattr(tk, "maxpool2d_grad"):
             raise RuntimeError(
                 f"mantissa >= {MANTISSA_MIN_VERSION} required for CNN "
                 f"primitives — run: pip install --upgrade {MANTISSA_PIP_NAME}"

@@ -48,7 +48,7 @@ pip install mantissa-cnn
 From a checkout: clone [mantissa](https://github.com/tekinertekin/mantissa),
 [mantissa-nn](https://github.com/tekinertekin/mantissa-nn) and this repo, then
 `pip install ./mantissa ./mantissa-nn` and `pip install -e ./mantissa-cnn`. The
-engine must be `mantissa-core >= 0.2.12`.
+engine must be `mantissa-core >= 0.3.0`.
 
 ## Quickstart
 

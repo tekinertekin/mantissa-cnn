@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mantissa-cnn"
-version = "0.3.1"
+version = "0.4.0"
 description = "A small, honest CNN classifier on the mantissa C engine"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -15,11 +15,11 @@ dependencies = [
     # Shared base: Dense/Flatten layers, the numpy reference backend and the
     # image datasets now live in mantissa-nn (re-exported here so the public
     # mantissa_cnn API is unchanged). For the dev layout, `pip install -e ../mantissa-nn`.
-    "mantissa-nn>=0.2.1",
+    "mantissa-nn>=0.3.0",
     # Engine: kept in sync with MANTISSA_PIP_NAME / MANTISSA_MIN_VERSION in
     # _engine.py. Now published to PyPI, so this is a hard runtime dependency.
     # (mantissa-nn also requires it, but an older one.)
-    "mantissa-core>=0.2.13",
+    "mantissa-core>=0.3.0",
 ]
 
 [project.optional-dependencies]

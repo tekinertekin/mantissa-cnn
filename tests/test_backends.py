@@ -17,7 +17,7 @@ from mantissa_cnn.layers import Conv2D, Dense, Flatten, MaxPool2D
 from mantissa_cnn.model import Sequential
 
 MISSING_MSG = "mantissa is not installed — run: pip install mantissa-core"
-TOO_OLD_MSG = ("mantissa >= 0.2.13 required for CNN primitives — "
+TOO_OLD_MSG = ("mantissa >= 0.3.0 required for CNN primitives — "
                "run: pip install --upgrade mantissa-core")
 
 

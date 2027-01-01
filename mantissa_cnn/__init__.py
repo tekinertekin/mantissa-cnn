@@ -6,7 +6,7 @@
 >>> net.fit(X_train, y_train, epochs=3)
 >>> print(net.score(X_test, y_test))
 
-The default backend is the mantissa C engine (>= 0.2.13);
+The default backend is the mantissa C engine (>= 0.3.0);
 ``backend="numpy"`` selects the pure-numpy reference implementation.
 """
 from ._engine import MANTISSA_MIN_VERSION, MANTISSA_PIP_NAME, cnn_engine, load_mantissa
@@ -25,7 +25,7 @@ def __getattr__(name):
         return importlib.import_module(".datasets", __name__)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = ["Sequential", "Conv2D", "MaxPool2D", "Flatten", "Dense",
            "models", "datasets", "cnn_engine", "load_mantissa",
            "MANTISSA_PIP_NAME", "MANTISSA_MIN_VERSION"]
