@@ -95,7 +95,6 @@ class MaxPool2D(Layer):
         super().__init__()
         self.pool = int(pool)
         self.stride = int(stride) if stride is not None else self.pool
-        self._argmax = Scratch(np.int32)
 
     def build(self, in_shape, rng):
         c, in_h, in_w = self.in_shape = tuple(in_shape)
@@ -110,16 +109,14 @@ class MaxPool2D(Layer):
         c, in_h, in_w = self.in_shape
         shape = (X.shape[0],) + self.out_shape
         Y = (self._y if train else self._infer).get(shape)
-        argmax = self._argmax.get(shape) if train else None
-        backend.maxpool2d(X, Y, argmax, X.shape[0], c, in_h, in_w,
+        backend.maxpool2d(X, Y, None, X.shape[0], c, in_h, in_w,
                           self.pool, self.stride)
+        self._X = X if train else None           # the winners are found again in it
         return Y
 
     def backward(self, dY, backend, need_dx: bool = True):
         n = dY.shape[0]
         c, in_h, in_w = self.in_shape
-        _, oh, ow = self.out_shape
         dX = self._dx.get((n,) + self.in_shape)
-        backend.maxpool2d_backward(dY, self._argmax.get((n,) + self.out_shape),
-                                   dX, n, c, in_h, in_w, oh, ow)
+        backend.maxpool2d_grad(self._X, dY, dX, n, c, in_h, in_w, self.pool, self.stride)
         return dX
