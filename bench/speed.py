@@ -325,7 +325,12 @@ def _run_worker(contender: str, arch: str, npz: str) -> int:
         Xtr, ytr, Xte = z["Xtr"], z["ytr"], z["Xte"]
     Xn, yn = prep(Xtr, ytr)
     Xtn, _ = prep(Xte, ytr[:len(Xte)])
-    factory(arch, tuple(Xtr.shape[1:])).fit(Xn, yn).predict(Xtn)
+    est = factory(arch, tuple(Xtr.shape[1:])).fit(Xn, yn)
+    # torch alone would push the whole test set through at once; the others split it
+    # themselves. Batches cost it time (the timed predict stays whole) but save memory.
+    step = BATCH_SIZE if contender == "torch" else len(Xtn)
+    for s in range(0, len(Xtn), step):
+        est.predict(Xtn[s:s + step])
     print(f"{_rss_mb():.4f}")
     return 0
 
