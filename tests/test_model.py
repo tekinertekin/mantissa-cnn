@@ -150,3 +150,19 @@ def test_divergence_is_an_error():
     X, y = quadrant_task()
     with np.errstate(all="ignore"), pytest.raises(ValueError, match="diverged: lr=1e"):
         small_net().fit(X, y, epochs=3, lr=1e10)
+
+
+def test_repeating_recorded_calls_changes_nothing(monkeypatch):
+    X = np.random.default_rng(0).random((20, 1, 8, 8), np.float32)
+    y = np.arange(20, dtype=np.int32) % 3
+
+    def weights():
+        net = Sequential([Conv2D(4, 3, act="tanh"), MaxPool2D(2), Flatten(), Dense(3)],
+                         seed=1)
+        net.fit(X, y, epochs=3, batch_size=8, lr=0.05)
+        return [getattr(l, name).copy() for l in net.layers for name in l.params]
+
+    recorded = weights()
+    monkeypatch.setattr("mantissa_nn.replay._only_calls", lambda layer: False)
+    for a, b in zip(recorded, weights()):
+        np.testing.assert_array_equal(a, b)

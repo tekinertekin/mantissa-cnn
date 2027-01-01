@@ -40,6 +40,7 @@ class Conv2D(Layer):
     """
 
     params = ("K", "b")
+    only_calls = True
 
     def __init__(self, out_c: int, k, stride: int = 1, pad: int = 0,
                  act: str = "relu"):
@@ -90,6 +91,8 @@ class Conv2D(Layer):
 class MaxPool2D(Layer):
     """Max pooling, floor semantics (a ragged edge is dropped, as in the
     engine contract). ``stride`` defaults to ``pool`` (non-overlapping)."""
+
+    only_calls = True
 
     def __init__(self, pool: int = 2, stride=None):
         super().__init__()
